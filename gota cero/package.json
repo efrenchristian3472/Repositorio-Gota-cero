@@ -1,0 +1,17 @@
+{
+  "name": "gota-cero",
+  "version": "1.1.0",
+  "description": "Sistema de monitoreo y control del consumo de agua escolar",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.14.0"
+  },
+  "engines": {
+    "node": ">=20.12"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}
