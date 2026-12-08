@@ -285,7 +285,7 @@ const ACT = {
   demoOff: () => confirm('Se borrarán los datos de ejemplo (consumos, cisternas, fugas y usuarios de ejemplo).') && go(() => api('DELETE', 'demo'), 'Datos de ejemplo borrados').then(ajustes),
   uEst: d => go(() => api('PATCH', 'usuarios/' + d.id, { estado: d.v })).then(usuarios),
   uEmail: d => { const c = prompt('Nuevo correo electrónico:', d.correo || ''); if (c === null) return; const correo = c.trim(); if (!correo) return alert('Escribe un correo electrónico.'); go(() => api('PATCH', 'usuarios/' + d.id, { correo }), 'Correo actualizado').then(usuarios); },
-  uPass: d => { const p = prompt('Nueva contraseña (mínimo 8 caracteres):'); if (p) go(() => api('PATCH', 'usuarios/' + d.id, { clave: p }), 'Contraseña restablecida'); }
+  uPass: d => panel('Nueva contraseña', `<p class="muted">${+d.id === D.usuario.id ? 'Al guardar se cerrará tu sesión y tendrás que entrar con la nueva contraseña.' : 'Esa persona tendrá que iniciar sesión de nuevo con la nueva contraseña.'}</p><form data-form="upass"><input type="hidden" name="id" value="${esc(d.id)}">${fld('Nueva contraseña (mínimo 8 caracteres)', 'nueva', 'password', 'required minlength="8" autocomplete="new-password"')}${fld('Confirmar contraseña', 'confirmar', 'password', 'required minlength="8" autocomplete="new-password"')}<p class="err" role="alert"></p><button class="btn">Restablecer contraseña</button><button type="button" class="btn g" data-act="usuarios">Cancelar</button></form>`, 'usuarios')
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; if (b.classList.contains('ev') && e.target.closest('.del')) return; if (ACT[b.dataset.act]) ACT[b.dataset.act](b.dataset); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
@@ -296,6 +296,7 @@ document.addEventListener('change', e => {
 document.addEventListener('submit', async e => {
   const t = e.target.dataset.form; if (!t) return; e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target)), mt = { ...f, consumo_objetivo: lbase() != null ? lbase() * (1 - f.porcentaje_reduccion / 100) : null };
+  if (t === 'upass' && f.nueva !== f.confirmar) { e.target.querySelector('.err').textContent = 'Las contraseñas no coinciden.'; return; }
   await go(async () => {
     if (t === 'cfg') await api('PUT', 'config', f);
     else if (t === 'cis') { for (const c of D.cisternas) await api('PUT', 'cisternas/' + c.id, { nombre: f['n_' + c.id], ubicacion: f['u_' + c.id], capacidad: f['c_' + c.id], estado: f['e_' + c.id] }); }
@@ -305,7 +306,9 @@ document.addEventListener('submit', async e => {
     else if (t === 'meta') await api('POST', 'metas', mt);
     else if (t === 'mant') await api('POST', 'mantenimiento', f);
     else if (t === 'pass') await api('POST', 'password', f);
-  }, 'Guardado');
+    else if (t === 'upass') await api('PATCH', 'usuarios/' + f.id, { clave: f.nueva });
+  }, t === 'upass' ? 'Contraseña restablecida' : 'Guardado');
+  if (!TOKEN) return;
   if (t !== 'pass' && ACT[UI.dn]) ACT[UI.dn](); else if (t === 'pass') e.target.reset();
 });
 
