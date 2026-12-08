@@ -103,8 +103,11 @@ const fails = {};
 async function login(res, b) {
   const k = String(b.correo || '').toLowerCase().trim(), f = fails[k] || { n: 0, t: 0 };
   if (f.n >= 5 && Date.now() - f.t < 6e5) throw E(429, 'Demasiados intentos. Espera 10 minutos.');
-  const u = await one("SELECT * FROM usuarios WHERE correo=? AND estado='activo'", k);
+  const u = await one('SELECT * FROM usuarios WHERE correo=?', k);
   if (!u || !check(String(b.clave || ''), u.clave)) { fails[k] = { n: f.n + 1, t: Date.now() }; await audit(null, 'Intento de acceso fallido', k); throw E(401, 'Correo o contraseña incorrectos'); }
+  if (u.estado === 'pendiente') throw E(403, 'Tu solicitud está pendiente de autorización por un administrador.');
+  if (u.estado === 'rechazado') throw E(403, 'Tu solicitud de acceso no fue autorizada. Contacta al administrador.');
+  if (u.estado !== 'activo') throw E(403, 'Tu cuenta está desactivada. Contacta al administrador.');
   delete fails[k];
   const t = crypto.randomBytes(32).toString('hex'); await run('INSERT INTO sesiones VALUES(?,?,?)', t, u.id, Date.now() + 432e5);
   await audit(u, 'Inicio de sesión'); J(res, 200, { token: t });
@@ -205,10 +208,23 @@ async function usuarios(u, m, id, b) {
     await audit(u, 'Alta de usuario', c + ' · ' + b.rol); return { ok: 1 };
   }
   const x = await one('SELECT * FROM usuarios WHERE id=?', id); if (!x) throw E(404, 'No existe');
+  let correoNuevo = null;
+  if (b.correo !== undefined) {
+    correoNuevo = String(b.correo || '').toLowerCase().trim();
+    if (!/^\S+@\S+\.\S+$/.test(correoNuevo)) throw E(400, 'Escribe un correo electrónico válido');
+    const repetido = await one('SELECT id FROM usuarios WHERE lower(correo)=lower(?) AND id<>?', correoNuevo, id);
+    if (repetido) throw E(400, 'Ese correo ya está registrado por otro usuario');
+    await run('UPDATE usuarios SET correo=? WHERE id=?', correoNuevo, id);
+  }
   if (b.rol && CAP[b.rol]) await run('UPDATE usuarios SET rol=? WHERE id=?', b.rol, id);
-  if (b.estado && x.id !== u.id && ['activo', 'inactivo'].includes(b.estado)) await run('UPDATE usuarios SET estado=? WHERE id=?', b.estado, id);
+  if (b.estado && x.id !== u.id && ['activo', 'inactivo', 'pendiente', 'rechazado'].includes(b.estado)) {
+    if (['activo', 'rechazado'].includes(b.estado) && u.rol !== 'admin') throw E(403, 'Solo un administrador puede autorizar o rechazar solicitudes.');
+    await run('UPDATE usuarios SET estado=? WHERE id=?', b.estado, id);
+    if (b.estado !== 'activo') await run('DELETE FROM sesiones WHERE usuario_id=?', id);
+    if (b.estado === 'activo' || b.estado === 'rechazado') await audit(u, b.estado === 'activo' ? 'Solicitud autorizada' : 'Solicitud rechazada', x.correo);
+  }
   if (b.clave) { if (String(b.clave).length < 8) throw E(400, 'La contraseña debe tener al menos 8 caracteres'); await run('UPDATE usuarios SET clave=? WHERE id=?', hash(b.clave), id); await run('DELETE FROM sesiones WHERE usuario_id=?', id); }
-  await audit(u, 'Modificación de usuario', x.correo + ' ' + JSON.stringify({ rol: b.rol, estado: b.estado, clave: b.clave ? 'restablecida' : undefined })); return { ok: 1 };
+  await audit(u, 'Modificación de usuario', x.correo + ' ' + JSON.stringify({ correo: correoNuevo || undefined, rol: b.rol, estado: b.estado, clave: b.clave ? 'restablecida' : undefined })); return { ok: 1 };
 }
 /* Inserta varias filas en una sola instrucción (menos viajes a la base en línea) */
 const multi = (d, tabla, cols, filas) => d.run(`INSERT INTO ${tabla}(${cols}) VALUES ${filas.map(() => '(' + cols.split(',').map(() => '?') + ')').join(',')}`, ...filas.flat());
@@ -245,10 +261,28 @@ async function borrarDemo(u) {
   await audit(u, 'Eliminación de datos de ejemplo');
 }
 
+/* ---------- Registro público: siempre crea cuentas de alumno pendientes ---------- */
+async function registro(b) {
+  const nombre = String(b.nombre || '').trim();
+  const correo = String(b.correo || '').toLowerCase().trim();
+  const clave = String(b.clave || '');
+  if (nombre.length < 2 || nombre.length > 100) throw E(400, 'Escribe tu nombre completo.');
+  if (correo.length > 180 || !/^\S+@\S+\.\S+$/.test(correo)) throw E(400, 'Escribe un correo electrónico válido.');
+  if (clave.length < 8 || clave.length > 200) throw E(400, 'La contraseña debe tener al menos 8 caracteres.');
+  const existe = await one('SELECT id FROM usuarios WHERE lower(correo)=lower(?)', correo);
+  if (existe) throw E(409, 'Ese correo ya está registrado.');
+  try {
+    await run('INSERT INTO usuarios(nombre,correo,clave,rol,estado) VALUES(?,?,?,?,?)', nombre, correo, hash(clave), 'alumno', 'pendiente');
+  } catch (e) { throw E(409, 'No se pudo registrar. Comprueba que el correo no esté utilizado.'); }
+  await audit(null, 'Solicitud de registro', correo + ' · pendiente de autorización');
+  return { ok: 1 };
+}
+
 /* ---------- Rutas ---------- */
 async function api(req, res, seg) {
   const [r, id] = seg, m = req.method, b = ['POST', 'PUT', 'PATCH'].includes(m) ? await body(req) : {};
   if (r === 'login' && m === 'POST') return await login(res, b);
+  if (r === 'registro' && m === 'POST') return J(res, 201, await registro(b));
   const u = await auth(req);
   if (r === 'logout') { await run('DELETE FROM sesiones WHERE token=?', (req.headers.authorization || '').slice(7)); await audit(u, 'Cierre de sesión'); return J(res, 200, { ok: 1 }); }
   if (r === 'datos') return J(res, 200, await datos(u));

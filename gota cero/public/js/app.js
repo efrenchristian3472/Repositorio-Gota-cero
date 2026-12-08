@@ -32,6 +32,22 @@ $('#lf').onsubmit = async e => {
   try { const f = new FormData(e.target), r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ correo: f.get('correo'), clave: f.get('clave') }) }), j = await r.json();
     if (!r.ok) throw new Error(j.error); TOKEN = j.token; sessionStorage.setItem('gc', TOKEN); e.target.reset(); await cargar(); } catch (x) { $('#lerr').textContent = x.message; }
 };
+const mostrarAcceso = registro => {
+  $('#lf').hidden = registro; $('#rf').hidden = !registro; $('#rmsg').hidden = true;
+  $('#lerr').textContent = ''; $('#rerr').textContent = '';
+};
+$('#show-register').onclick = () => mostrarAcceso(true);
+$('#show-login').onclick = () => mostrarAcceso(false);
+$('#rf').onsubmit = async e => {
+  e.preventDefault(); $('#rerr').textContent = '';
+  const f = new FormData(e.target), clave = String(f.get('clave') || ''), confirmar = String(f.get('confirmar') || '');
+  if (clave !== confirmar) { $('#rerr').textContent = 'Las contraseñas no coinciden.'; return; }
+  try {
+    const r = await fetch('/api/registro', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre: f.get('nombre'), correo: f.get('correo'), clave }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || 'No se pudo enviar la solicitud.');
+    e.target.reset(); mostrarAcceso(false); $('#rmsg').textContent = 'Tu solicitud fue enviada. Un administrador debe autorizar tu cuenta antes de que puedas iniciar sesión.'; $('#rmsg').hidden = false;
+  } catch (x) { $('#rerr').textContent = x.message; }
+};
 async function cargar() {
   D = await api('GET', 'datos');
   ['cisternas', 'lecturas', 'consumos', 'fugas', 'mantenimiento', 'metas', 'ubicaciones'].forEach(k => D[k] = D[k] || []);
@@ -191,9 +207,11 @@ function reportes() {
 }
 async function usuarios() {
   const L = await api('GET', 'usuarios');
-  panel('Usuarios', `${tbl(['Usuario', 'Rol', 'Estado'], L.map(u => [`${esc(u.nombre)}<br><span class="muted">${esc(u.correo)}</span>`, `<select data-ur="${u.id}">${Object.entries(ROL).map(r => `<option value="${r[0]}" ${r[0] === u.rol ? 'selected' : ''}>${r[1]}</option>`).join('')}</select>`,
-    `${u.estado}<br>${u.id !== D.usuario.id ? `<button class="mini" data-act="uEst" data-id="${u.id}" data-v="${u.estado === 'activo' ? 'inactivo' : 'activo'}">${u.estado === 'activo' ? 'Desactivar' : 'Activar'}</button> ` : ''}<button class="mini" data-act="uPass" data-id="${u.id}">Nueva contraseña</button>`]))}
-  <form data-form="nu"><h4>Nuevo usuario</h4>${fld('Nombre', 'nombre', 'text', 'required')}${fld('Correo', 'correo', 'email', 'required')}${sel('Rol', 'rol', Object.entries(ROL), 'alumno')}${fld('Contraseña (mínimo 8 caracteres)', 'clave', 'password', 'required minlength="8"')}<button class="btn">Crear usuario</button></form>`, 'usuarios');
+  const pendientes = L.filter(u => u.estado === 'pendiente');
+  const solicitudes = pendientes.length ? (D.usuario.rol === 'admin' ? tbl(['Solicitud de cuenta', 'Acciones'], pendientes.map(u => [`<b>${esc(u.nombre)}</b><br><span class="muted">${esc(u.correo)}</span><br><span class="bd mid">Pendiente</span>`, `<button class="mini" data-act="uEst" data-id="${u.id}" data-v="activo">Autorizar</button> <button class="mini" data-act="uEst" data-id="${u.id}" data-v="rechazado">Rechazar</button>`])) : '<p class="muted">Hay solicitudes pendientes. Solo un administrador puede autorizarlas o rechazarlas.</p>') : '<p class="muted">No hay solicitudes pendientes.</p>';
+  panel('Usuarios', `<h4>Solicitudes de registro (${pendientes.length})</h4>${solicitudes}<h4>Usuarios registrados</h4>${tbl(['Usuario', 'Rol', 'Estado'], L.map(u => [`${esc(u.nombre)}<br><span class="muted">${esc(u.correo)}</span>`, `<select data-ur="${u.id}" ${u.estado === 'pendiente' || u.estado === 'rechazado' ? 'disabled' : ''}>${Object.entries(ROL).map(r => `<option value="${r[0]}" ${r[0] === u.rol ? 'selected' : ''}>${r[1]}</option>`).join('')}</select>`,
+    `${u.estado}<br>${u.id !== D.usuario.id && u.estado !== 'pendiente' && u.estado !== 'rechazado' ? `<button class="mini" data-act="uEst" data-id="${u.id}" data-v="${u.estado === 'activo' ? 'inactivo' : 'activo'}">${u.estado === 'activo' ? 'Desactivar' : 'Activar'}</button> ` : ''}<button class="mini" data-act="uEmail" data-id="${u.id}" data-correo="${esc(u.correo)}">Modificar correo</button> <button class="mini" data-act="uPass" data-id="${u.id}">Nueva contraseña</button>`]))}
+  <form data-form="nu"><h4>Nuevo usuario (alta administrativa)</h4>${fld('Nombre', 'nombre', 'text', 'required')}${fld('Correo', 'correo', 'email', 'required')}${sel('Rol', 'rol', Object.entries(ROL), 'alumno')}${fld('Contraseña (mínimo 8 caracteres)', 'clave', 'password', 'required minlength="8"')}<button class="btn">Crear usuario</button></form>`, 'usuarios');
 }
 async function auditoria() {
   const L = await api('GET', 'bitacora');
@@ -266,6 +284,7 @@ const ACT = {
   demoOn: () => go(() => api('POST', 'demo'), 'Datos de ejemplo cargados').then(ajustes),
   demoOff: () => confirm('Se borrarán los datos de ejemplo (consumos, cisternas, fugas y usuarios de ejemplo).') && go(() => api('DELETE', 'demo'), 'Datos de ejemplo borrados').then(ajustes),
   uEst: d => go(() => api('PATCH', 'usuarios/' + d.id, { estado: d.v })).then(usuarios),
+  uEmail: d => { const c = prompt('Nuevo correo electrónico:', d.correo || ''); if (c === null) return; const correo = c.trim(); if (!correo) return alert('Escribe un correo electrónico.'); go(() => api('PATCH', 'usuarios/' + d.id, { correo }), 'Correo actualizado').then(usuarios); },
   uPass: d => { const p = prompt('Nueva contraseña (mínimo 8 caracteres):'); if (p) go(() => api('PATCH', 'usuarios/' + d.id, { clave: p }), 'Contraseña restablecida'); }
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; if (b.classList.contains('ev') && e.target.closest('.del')) return; if (ACT[b.dataset.act]) ACT[b.dataset.act](b.dataset); });

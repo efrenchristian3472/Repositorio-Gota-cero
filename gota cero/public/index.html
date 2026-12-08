@@ -15,9 +15,21 @@
     <h1>GOTA CERO</h1><p class="muted">Sistema de monitoreo y control del consumo de agua escolar</p>
     <label>Correo<input name="correo" type="email" required autocomplete="username"></label>
     <label>Contraseña<input name="clave" type="password" required autocomplete="current-password"></label>
-    <p id="lerr" class="err"></p>
+    <p id="lerr" class="err" role="alert"></p>
     <button class="btn">Entrar</button>
+    <p class="muted" style="margin:18px 0 0">¿No tienes cuenta? <button type="button" class="linkbtn" id="show-register">Crear una cuenta</button></p>
   </form>
+  <form id="rf" hidden>
+    <h1>CREAR CUENTA</h1><p class="muted">Solicita acceso a Gota Cero. Un administrador deberá autorizar tu cuenta.</p>
+    <label>Nombre completo<input name="nombre" type="text" required maxlength="100" autocomplete="name"></label>
+    <label>Correo electrónico<input name="correo" type="email" required maxlength="180" autocomplete="email"></label>
+    <label>Contraseña (mínimo 8 caracteres)<input name="clave" type="password" required minlength="8" autocomplete="new-password"></label>
+    <label>Confirmar contraseña<input name="confirmar" type="password" required minlength="8" autocomplete="new-password"></label>
+    <p id="rerr" class="err" role="alert"></p>
+    <button class="btn">Enviar solicitud</button>
+    <p class="muted" style="margin:18px 0 0">¿Ya tienes cuenta? <button type="button" class="linkbtn" id="show-login">Volver a iniciar sesión</button></p>
+  </form>
+  <p id="rmsg" class="muted" hidden></p>
 </div>
 <div class="app" id="app" hidden>
   <div class="top"><span class="marca">GOTA CERO</span><span id="fecha"></span><span id="quien"></span><button class="ajus" data-act="cuenta">Mi cuenta</button></div>
